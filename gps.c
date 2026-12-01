@@ -14,7 +14,13 @@
 
 // see https://en.wikipedia.org/wiki/NMEA_0183 for info on NMEA format
 
-uint8_t global_gps_uart_buffer[MAX_GPS_CHARS];
+// the mainloop isn't fast enough to keep up with the GPS data rate
+// (even without debug_printf() calls in place), so we double-buffer
+// the GPS data
+uint8_t global_gps_uart_buffer_a[MAX_GPS_CHARS];
+uint8_t global_gps_uart_buffer_b[MAX_GPS_CHARS];
+char global_gps_current_write_buffer = 'a';
+char global_gps_current_read_buffer = 'a';
 uint16_t global_gps_uart_counter = 0;
 bool global_gps_nmea_message_complete = false;
 
@@ -63,17 +69,38 @@ void __attribute__((__interrupt__,auto_psv)) _U1RXInterrupt() {
     // we're relying on the mainloop to handle the flag clearing
     
     uint8_t b = U1RXREG;
-    
+
     // if we just got a linefeed (end delimiter), the message is over
     if (b == 0x0a) {
+
+        if (global_gps_current_write_buffer == 'a') {
+            // basic ping-pong
+            global_gps_current_read_buffer = 'a';
+            global_gps_current_write_buffer = 'b';
+        } else if (global_gps_current_write_buffer == 'b') {
+            global_gps_current_read_buffer = 'b';
+            global_gps_current_write_buffer = 'a';
+        }
+        // this goes afterward so that the buffer configuration is always
+        // correct
         global_gps_nmea_message_complete = true;
     } else if (b == '$') {
+        // beginning of line delimiter
+        if (global_gps_current_write_buffer == 'a') {
+            memset(global_gps_uart_buffer_a, 0, sizeof(global_gps_uart_buffer_a));
+        } else if (global_gps_current_write_buffer == 'b') {
+            memset(global_gps_uart_buffer_b, 0, sizeof(global_gps_uart_buffer_b));
+        }
         // start of message marker
-        memset(global_gps_uart_buffer, 0, sizeof(global_gps_uart_buffer));
+        
         global_gps_uart_counter = 0;
         global_gps_nmea_message_complete = false;
     }
     
-    global_gps_uart_buffer[global_gps_uart_counter] = b;
+    if (global_gps_current_write_buffer == 'a') {
+        global_gps_uart_buffer_a[global_gps_uart_counter] = b;
+    } else if (global_gps_current_write_buffer == 'b') {
+        global_gps_uart_buffer_b[global_gps_uart_counter] = b;
+    }
     global_gps_uart_counter++;
 }

@@ -159,7 +159,7 @@ float heading_to_location(float lat1, float long1, float lat2, float long2) {
   {
     a2 += 2*PI;
   }
-  return (a2/180)*PI;
+  return (a2*180)/PI;
 }
 
 
@@ -223,6 +223,7 @@ int main(void) {
     init_lcd();
     init_spi();
 
+    debug_printf("begin\r\n");
     // init RA11 button
     TRISAbits.TRISA11 = 1; // input
 
@@ -250,6 +251,7 @@ int main(void) {
     float search_latitude = 0;
     float search_longitude = 0;
     float nearest_store_distance = FLT_MAX;
+    bool new_rmc_data = false;
     
     uint32_t locations_searched = 0;
     uint8_t current_fix_type = 0;
@@ -257,10 +259,19 @@ int main(void) {
     lcd_home();
     lcd_print("waiting for fix");
     while (1) {
+        //debug_printf("loop\r\n");
+        //__delay_ms(3); // seems to have some effect?
         if (global_gps_nmea_message_complete) {
+
             // copy the message to our own buffer so we can do stuff with it
-            memcpy(gps_message, global_gps_uart_buffer, MAX_GPS_CHARS);
+            if (global_gps_current_read_buffer == 'a') {
+                memcpy(gps_message, global_gps_uart_buffer_a, MAX_GPS_CHARS);
+            } else if (global_gps_current_read_buffer == 'b') {
+                memcpy(gps_message, global_gps_uart_buffer_b, MAX_GPS_CHARS);
+            }
             
+            //debug_printf("gps message complete: %s\r\n", gps_message);
+            //__delay_ms(3);
             global_gps_nmea_message_complete = false;
             
             struct minmea_sentence_rmc rmc_frame = {0};
@@ -276,6 +287,9 @@ int main(void) {
                         current_latitude = minmea_tocoord(&rmc_frame.latitude);
                         current_longitude = minmea_tocoord(&rmc_frame.longitude);
                         current_heading = minmea_tofloat(&rmc_frame.course);
+                        debug_printf("parse RMC, heading %u\r\n", (uint16_t)current_heading);
+                        __delay_ms(5);
+                        new_rmc_data = true;
                     }
 
                     break;
@@ -285,6 +299,13 @@ int main(void) {
                         current_fix_type = gga_frame.fix_quality;
                     }
                     break;
+                
+                case MINMEA_INVALID:
+                case MINMEA_UNKNOWN:
+                    debug_printf("invalid or unknown sentence ID\r\n");
+                    __delay_ms(5);
+                    break;
+                    
                 default:
                     // don't care about any other messages
                     break;
@@ -347,7 +368,9 @@ int main(void) {
             debug_printf("nearest location is store #%lu, distance %f, addr %s\r\n", 
                     nearest_location.location_number, nearest_store_distance, nearest_location.street_address);
             __delay_ms(50);
+            
             current_system_state = NAVIGATING;
+            
             
         } else if (current_system_state == NAVIGATING) {
             // I couldn't get interrupts to work, but the poll rate of 
@@ -378,20 +401,30 @@ int main(void) {
                 lcd_set_cursor(0, 1);
                 lcd_print(&nearest_location.street_address[48]);
             } else if (current_navigation_display_mode == DISTANCE_TO_LOCATION) {
-                float distance = earth_distance_between(current_latitude, current_longitude,
-                        nearest_location.latitude, nearest_location.longitude);
-                lcd_home();
-                char str[16];
-                memset(str, 0, sizeof(str));
-                sprintf(str, "%lu m away", (uint32_t)distance);
-                lcd_print(str);
-                float heading = heading_to_location(current_latitude, current_longitude,
-                        nearest_location.latitude, nearest_location.longitude);
-                memset(str, 0, sizeof(str));
-                lcd_set_cursor(0, 1);
-                sprintf(str, "heading %u", (uint16_t)heading);
-                lcd_print(str);
-                lcd_print_char(223); // degree symbol
+                // first time in this state will always have new_rmc_data true,
+                // because the data loop sets it and nothing will have cleared it
+                if (new_rmc_data) {
+                    new_rmc_data = false;
+                
+                    float distance = earth_distance_between(current_latitude, current_longitude,
+                            nearest_location.latitude, nearest_location.longitude); // returns meters
+                    float distance_mi = distance / 1609.344;
+                    lcd_home();
+                    lcd_clear();
+                    char str[16];
+                    memset(str, 0, sizeof(str));
+                    sprintf(str, "%.2f mi away", distance_mi);
+                    lcd_print(str);
+                    float heading = heading_to_location(current_latitude, current_longitude,
+                            nearest_location.latitude, nearest_location.longitude);
+                    memset(str, 0, sizeof(str));
+                    lcd_set_cursor(0, 1);
+                    sprintf(str, "heading %u/%u", (uint16_t)current_heading, (uint16_t)heading);
+                    lcd_print(str);
+                    lcd_print_char(223); // degree symbol
+                    // there is just enough space on the second line for one 
+                    // degree symbol when both headings are 3 digits
+                }
             }
         }
         
