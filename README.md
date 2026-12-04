@@ -1,9 +1,14 @@
 # cleopatra
 Cleopatra (the Caesar Seeker) is a PIC24 application that directs you
 to the nearest Little Caesar's pizza restaurant, using an offline
-database and a GPS module for live heading and distance updates. The
-Caesar Seeker is also my EE 3051 final project.
+database and a GPS module for live heading and distance updates. 
 
+The Caesar Seeker is my final project for EE 3051
+Microcontrollers. Normally my projects have more polish, but MPLAB X
+and the Curiosity suck so much that I was happy just to get this one
+working reliably.
+
+![The full Caesar Seeker system](full_system.jpg)
 
 ## Hardware
 The offline database is stored in SPI flash (I used an [Adafruit
@@ -11,9 +16,13 @@ W25Q16 SPI flash breakout](https://www.adafruit.com/product/5635)). I
 used a generic 16x2 LCD (the free version of the XC16 compiler cannot
 built u8g2 for graphic displays) and a generic u-blox M7 GPS receiver,
 programmed to send RMC and GGA NMEA messages at 9600 baud over its
-UART. One of these (I don't remember which) is not enabled by
+UART. One of these messages (I don't remember which) is not enabled by
 default. The actual microcontroller board is the PIC24FJ64GU205
 Curiosity, provided with the class.
+
+The system is wired as shown.
+
+![Caesar Seeker schematic](schematic.png)
 
 ## Database
 The SPI flash holds a extremely rudimentary database of Little
